@@ -1,0 +1,1245 @@
+<script type="text/javascript">
+        var gk_isXlsx = false;
+        var gk_xlsxFileLookup = {};
+        var gk_fileData = {};
+        function filledCell(cell) {
+          return cell !== '' && cell != null;
+        }
+        function loadFileData(filename) {
+        if (gk_isXlsx && gk_xlsxFileLookup[filename]) {
+            try {
+                var workbook = XLSX.read(gk_fileData[filename], { type: 'base64' });
+                var firstSheetName = workbook.SheetNames[0];
+                var worksheet = workbook.Sheets[firstSheetName];
+
+                // Convert sheet to JSON to filter blank rows
+                var jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1, blankrows: false, defval: '' });
+                // Filter out blank rows (rows where all cells are empty, null, or undefined)
+                var filteredData = jsonData.filter(row => row.some(filledCell));
+
+                // Heuristic to find the header row by ignoring rows with fewer filled cells than the next row
+                var headerRowIndex = filteredData.findIndex((row, index) =>
+                  row.filter(filledCell).length >= filteredData[index + 1]?.filter(filledCell).length
+                );
+                // Fallback
+                if (headerRowIndex === -1 || headerRowIndex > 25) {
+                  headerRowIndex = 0;
+                }
+
+                // Convert filtered JSON back to CSV
+                var csv = XLSX.utils.aoa_to_sheet(filteredData.slice(headerRowIndex)); // Create a new sheet from filtered array of arrays
+                csv = XLSX.utils.sheet_to_csv(csv, { header: 1 });
+                return csv;
+            } catch (e) {
+                console.error(e);
+                return "";
+            }
+        }
+        return gk_fileData[filename] || "";
+        }
+        </script><!DOCTYPE html>
+<html lang="sr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>REZERVACIJE</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 0; padding: 20px; background: #f0f0f0; }
+        header { text-align: center; margin-bottom: 20px; position: relative; }
+        .logo { display: inline-flex; align-items: center; font-size: 24px; font-weight: bold; color: red; }
+        .logo-circle { width: 40px; height: 40px; border-radius: 50%; background: linear-gradient(to right, blue, red, white); margin-right: 10px; }
+        .logo-stars { color: gold; margin: 0 5px; }
+        .logo-decoration { width: 100px; height: 5px; background: red; border-radius: 50%; margin: 5px auto; }
+        h1 { margin: 10px 0; }
+        .copyright { position: absolute; right: 20px; top: 50%; transform: translateY(-50%); font-size: 6mm; } /* Adjusted copyright position and font size */
+        .controls { display: flex; justify-content: center; gap: 10px; margin-bottom: 20px; flex-wrap: wrap; }
+        select, input[type="text"], input[type="date"], button { padding: 8px; font-size: 16px; }
+        .bus-selector { display: flex; justify-content: center; gap: 10px; margin-bottom: 20px; }
+        .bus-tab { padding: 10px 20px; background: #ddd; cursor: pointer; border-radius: 5px; }
+        .bus-tab.active { background: #007bff; color: white; }
+        .decks { display: flex; flex-direction: column; align-items: center; }
+        .deck { margin-bottom: 40px; width: 100%; max-width: 800px; }
+        .deck h2 { text-align: center; }
+        .seats { display: grid; gap: 6px; }
+        .seat { width: 100%; min-height: 50px; background: green; color: white; display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer; font-size: 12px; border-radius: 4px; transition: background 0.3s; }
+        .seat.occupied { background: red !important; }
+        .seat.special { background: blue; }
+        .seat.empty { visibility: hidden; }
+        .seat .station { font-size: 10px; }
+        .stats { text-align: center; margin: 10px 0; font-weight: bold; }
+        .passenger-form { display: none; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); background: white; padding: 20px; box-shadow: 0 0 10px rgba(0,0,0,0.5); z-index: 1000; }
+        .passenger-form input { display: block; margin: 10px 0; width: 100%; padding: 8px; }
+        .station-info { margin: 10px 0; font-style: italic; }
+        .station-detail { margin: 5px 0; }
+        .overlay { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); z-index: 999; }
+        .passenger-list { display: none; margin-top: 20px; }
+        .station-group { margin-bottom: 20px; border: 1px solid #ddd; padding: 10px; border-radius: 5px; }
+        .station-group h3 { margin-top: 0; }
+        .passenger-card { background: #f9f9f9; padding: 10px; margin: 5px 0; border-radius: 5px; }
+        @media (max-width: 768px) { .seats { grid-template-columns: repeat(4, 1fr); } }
+    </style>
+</head>
+<body>
+    <header>
+        <div class="logo">
+            <div class="logo-circle"></div>
+            ZORAN<span class="logo-stars">★★★★★</span>REISEN
+        </div>
+        <div class="logo-decoration"></div>
+        <h1>REZERVACIJE</h1>
+        <div class="copyright">© Rade Savić</div> <!-- Moved copyright to the right with 6mm font size -->
+        <p>Linije: Vrnjačka Banja-Wien, Surdulica-Wien, Wien-Vrnjačka Banja, Wien-Surdulica</p>
+    </header>
+    <div class="controls">
+        <select id="line-select">
+            <option value="vrnjacka">Vrnjačka Banja - Wien</option>
+            <option value="surdulica">Surdulica - Wien</option>
+            <option value="wien-vrnjacka">Wien - Vrnjačka Banja</option>
+            <option value="wien-surdulica">Wien - Surdulica</option>
+        </select>
+        <input type="date" id="date-select">
+        <button id="load-bus">Učitaj</button>
+        <button id="add-bis">➕ Dodaj bis polazak</button>
+        <button id="view-passengers">Pregled putnika</button>
+        <button id="export-csv">Izvezi CSV</button>
+        <button id="export-pdf">Izvezi PDF</button>
+        <button id="clear-all">Obriši sve</button>
+    </div>
+    <div class="bus-selector" id="bus-selector"></div>
+    <div class="decks">
+        <div class="deck" id="upper-deck">
+            <h2>Gornja paluba: Sedišta 1-60 + 83</h2>
+            <div class="seats" id="upper-seats"></div>
+        </div>
+        <div class="deck" id="lower-deck">
+            <h2>Donja paluba: Sedišta 61-82</h2>
+            <div class="seats" id="lower-seats"></div>
+        </div>
+    </div>
+    <div class="stats" id="stats"></div>
+    <div class="overlay" id="overlay"></div>
+    <div class="passenger-form" id="passenger-form">
+        <h3>Unos putnika</h3>
+        <input type="text" id="name" placeholder="Ime i prezime" list="name-suggestions">
+        <datalist id="name-suggestions"></datalist>
+        <input type="text" id="phone" placeholder="Broj telefona">
+        <select id="boarding-place"></select>
+        <div class="station-info" id="station-info"></div>
+        <button id="save-passenger">Sačuvaj</button>
+        <button id="cancel-passenger">Otkaži</button>
+        <button id="delete-passenger" style="display:none;">Obriši</button>
+    </div>
+    <div class="passenger-list" id="passenger-list"></div>
+
+    <script>
+        console.log('Početak učitavanja aplikacije');
+        if (!window.jspdf) {
+            console.error('jsPDF biblioteka nije učitana. Proverite internet konekciju ili CDN link.');
+            alert('Greška: jsPDF biblioteka nije učitana. PDF izvoz možda neće raditi.');
+        }
+
+        const { jsPDF } = window.jspdf || {};
+        const lines = {
+            vrnjacka: {
+                name: 'Vrnjačka Banja - Wien',
+                stations: [
+                    'Vrnjačka Banja', 'Trstenik', 'Počekovina', 'Stopanja', 'Bresno Polje', 'Kruševac', 'Stalać', 'Ćićevac',
+                    'Varvarin', 'G. Katun', 'Obrež', 'Svojnovo', 'Potočac', 'Raševica', 'Čepure',
+                    'Paraćin', 'Ćuprija', 'Jagodina', 'Svilajnac', 'Kragujevac', 'Badnjevac Enmon', 'Batočina',
+                    'Lapovo', 'Markovac', 'Velika Plana', 'Mihajlovac', 'Pož. Petlja', 'Jerina',
+                    'Kolari', 'M. Požarevac', 'Umčari', 'Vrčin', 'Beograd', 'S. Pazova',
+                    'Beška', 'Novi Sad', 'Subotica', 'Horgoš', 'Wien'
+                ],
+                times: {
+                    'Vrnjačka Banja': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 0 ? '03:30' : '06:00';
+                    },
+                    'Trstenik': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 0 ? '03:40' : '06:10';
+                    },
+                    'Počekovina': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 0 ? '03:45' : '06:15';
+                    },
+                    'Stopanja': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 0 ? '04:00' : '06:30';
+                    },
+                    'Bresno Polje': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 0 ? '04:05' : '06:35';
+                    },
+                    'Kruševac': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 0 ? '04:20' : '06:50';
+                    },
+                    'Stalać': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 0 ? '04:25' : '06:55';
+                    },
+                    'Ćićevac': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 0 ? '04:30' : '07:00';
+                    },
+                    'Varvarin': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 0 ? '04:40' : '07:10';
+                    },
+                    'G. Katun': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 0 ? '04:45' : '07:15';
+                    },
+                    'Obrež': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 0 ? '04:55' : '07:20';
+                    },
+                    'Svojnovo': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 0 ? '05:00' : '07:20';
+                    },
+                    'Potočac': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 0 ? '05:00' : '07:25';
+                    },
+                    'Raševica': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 0 ? '05:05' : '07:30';
+                    },
+                    'Čepure': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 0 ? '05:10' : '07:35';
+                    },
+                    'Paraćin': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 0 ? '05:15' : '07:45';
+                    },
+                    'Ćuprija': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 0 ? '05:30' : '08:00';
+                    },
+                    'Jagodina': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 0 ? '06:00' : '08:30';
+                    },
+                    'Svilajnac': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 0 ? '05:55' : '08:35';
+                    },
+                    'Kragujevac': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 0 ? '05:15' : '07:45';
+                    },
+                    'Badnjevac Enmon': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 0 ? '05:25' : '08:50';
+                    },
+                    'Batočina': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 0 ? '05:30' : '08:00';
+                    },
+                    'Lapovo': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 0 ? '05:40' : '08:10';
+                    },
+                    'Markovac': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 0 ? '05:50' : '08:30';
+                    },
+                    'Velika Plana': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 0 ? '06:30' : '09:15';
+                    },
+                    'Mihajlovac': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 0 ? '06:35' : '09:20';
+                    },
+                    'Pož. Petlja': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 0 ? '06:45' : '09:25';
+                    },
+                    'Jerina': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 0 ? '06:50' : '09:25';
+                    },
+                    'Kolari': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 0 ? '07:00' : '09:30';
+                    },
+                    'M. Požarevac': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 0 ? '07:10' : '09:40';
+                    },
+                    'Umčari': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 0 ? '07:15' : '09:50';
+                    },
+                    'Vrčin': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 0 ? '07:30' : '09:50';
+                    },
+                    'Beograd': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 0 ? '07:40' : '10:20';
+                    },
+                    'S. Pazova': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 0 ? '08:00' : '10:45';
+                    },
+                    'Beška': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 0 ? '08:10' : '10:55';
+                    },
+                    'Novi Sad': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 0 ? '08:30' : '11:00';
+                    },
+                    'Subotica': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 0 ? '09:40' : '12:00';
+                    },
+                    'Horgoš': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 0 ? '09:50' : '12:20';
+                    },
+                    'Wien': '12:20'
+                },
+                locations: {
+                    'Vrnjačka Banja': 'Knez Petrol pumpa', 'Trstenik': 'AS Trstenik', 'Počekovina': '',
+                    'Stopanja': '', 'Bresno Polje': '', 'Kruševac': 'pored AS Kruševac', 'Stalać': 'pumpa',
+                    'Ćićevac': 'pošta', 'Varvarin': 'AS Varvarin', 'G. Katun': '', 'Obrež': '',
+                    'Svojnovo': '', 'Potočac': '', 'Raševica': '', 'Čepure': '', 'Paraćin': 'AS peron 1',
+                    'Ćuprija': 'MI CO pumpa', 'Jagodina': 'AS peron 2', 'Svilajnac': 'ispred AS',
+                    'Kragujevac': 'perionica Kapital', 'Badnjevac Enmon': '', 'Batočina': 'pored AS',
+                    'Lapovo': 'spomenik', 'Markovac': 'motel', 'Velika Plana': 'AS', 'Mihajlovac': 'pumpa',
+                    'Pož. Petlja': '', 'Jerina': '', 'Kolari': 'parking', 'M. Požarevac': 'rampa',
+                    'Umčari': '', 'Vrčin': '', 'Beograd': 'Hitna', 'S. Pazova': '',
+                    'Beška': '', 'Novi Sad': 'Mol pumpa', 'Subotica': 'Sever petlja', 'Horgoš': '', 'Wien': 'Erdberg AS'
+                }
+            },
+            surdulica: {
+                name: 'Surdulica - Wien',
+                stations: [
+                    'Vrnjačka Banja', 'Trstenik', 'Počekovina', 'Stopanja', 'Bresno Polje', 'Kruševac', 'Stalać', 'Ćićevac',
+                    'Varvarin', 'G. Katun', 'Obrež', 'Svojnovo', 'Potočac', 'Raševica', 'Čepure',
+                    'Žitorađe', 'Bujanovac', 'Vranje', 'Vranjska Banja', 'Surdulica', 'Vl. Han', 'Grdelica',
+                    'Grabovnica', 'Leskovac', 'Doljevac', 'Niš', 'Aleksinac', 'Ražanj Petlja',
+                    'Pojate Motel', 'Paraćin', 'Ćuprija', 'Jagodina', 'Velika Plana', 'Svilajnac',
+                    'Kragujevac', 'Badnjevac Enmon', 'Batočina', 'Lapovo', 'Markovac', 'Mihajlovac',
+                    'Požarevačka Petlja', 'Jerina', 'Kolari', 'M. Požarevac', 'Umčari', 'Vrčin',
+                    'Beograd', 'S. Pazova', 'Beška', 'Novi Sad', 'B. Topola', 'Subotica', 'Horgoš', 'Wien', 'Kopašnica'
+                ],
+                times: {
+                    'Vrnjačka Banja': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 6 ? '18:00' : '06:00';
+                    },
+                    'Trstenik': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 6 ? '18:10' : '06:10';
+                    },
+                    'Počekovina': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 6 ? '18:20' : '06:15';
+                    },
+                    'Stopanja': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 6 ? '18:30' : '06:30';
+                    },
+                    'Bresno Polje': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 6 ? '18:35' : '06:35';
+                    },
+                    'Kruševac': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 6 ? '18:50' : '06:50';
+                    },
+                    'Stalać': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 6 ? '18:55' : '06:55';
+                    },
+                    'Ćićevac': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 6 ? '19:00' : '07:00';
+                    },
+                    'Varvarin': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 6 ? '19:10' : '07:10';
+                    },
+                    'G. Katun': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 6 ? '19:15' : '07:15';
+                    },
+                    'Obrež': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 6 ? '19:20' : '07:20';
+                    },
+                    'Svojnovo': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 6 ? '19:20' : '07:20';
+                    },
+                    'Potočac': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 6 ? '19:30' : '07:25';
+                    },
+                    'Raševica': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 6 ? '19:30' : '07:30';
+                    },
+                    'Čepure': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 6 ? '19:35' : '07:35';
+                    },
+                    'Žitorađe': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 0 ? '02:40' : day === 6 ? '16:45' : '04:50';
+                    },
+                    'Bujanovac': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 6 ? '15:15' : '03:30';
+                    },
+                    'Vranje': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 6 ? '15:45' : '04:00';
+                    },
+                    'Vranjska Banja': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 6 ? '15:30' : '03:30';
+                    },
+                    'Surdulica': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 6 ? '16:30' : '04:45';
+                    },
+                    'Vl. Han': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 6 ? '16:45' : '05:00';
+                    },
+                    'Grdelica': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 6 ? '17:00' : '05:15';
+                    },
+                    'Grabovnica': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 6 ? '17:10' : '05:20';
+                    },
+                    'Leskovac': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 6 ? '17:30' : '06:00';
+                    },
+                    'Doljevac': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 6 ? '17:50' : '06:20';
+                    },
+                    'Niš': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 6 ? '18:15' : '06:45';
+                    },
+                    'Aleksinac': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 6 ? '18:40' : '07:05';
+                    },
+                    'Ražanj Petlja': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 6 ? '18:55' : '07:15';
+                    },
+                    'Pojate Motel': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 6 ? '19:00' : '07:20';
+                    },
+                    'Paraćin': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 6 ? '19:45' : '07:45';
+                    },
+                    'Ćuprija': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 6 ? '20:00' : '08:00';
+                    },
+                    'Jagodina': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 6 ? '20:25' : '08:30';
+                    },
+                    'Velika Plana': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 6 ? '21:30' : '09:15';
+                    },
+                    'Svilajnac': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 6 ? '20:55' : '08:35';
+                    },
+                    'Kragujevac': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 6 ? '20:15' : '08:45';
+                    },
+                    'Badnjevac Enmon': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 6 ? '20:25' : '08:50';
+                    },
+                    'Batočina': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 6 ? '20:30' : '08:00';
+                    },
+                    'Lapovo': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 6 ? '20:40' : '08:10';
+                    },
+                    'Markovac': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 6 ? '20:50' : '08:30';
+                    },
+                    'Mihajlovac': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 6 ? '21:35' : '09:20';
+                    },
+                    'Požarevačka Petlja': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 6 ? '21:45' : '09:25';
+                    },
+                    'Jerina': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 6 ? '21:50' : '09:25';
+                    },
+                    'Kolari': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 6 ? '22:00' : '09:30';
+                    },
+                    'M. Požarevac': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 6 ? '22:10' : '09:40';
+                    },
+                    'Umčari': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 6 ? '22:15' : '09:45';
+                    },
+                    'Vrčin': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 6 ? '22:30' : '09:50';
+                    },
+                    'Beograd': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 6 ? '22:40' : '10:20';
+                    },
+                    'S. Pazova': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 6 ? '23:00' : '10:45';
+                    },
+                    'Beška': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 6 ? '23:10' : '10:55';
+                    },
+                    'Novi Sad': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 6 ? '23:30' : '11:00';
+                    },
+                    'B. Topola': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 6 ? '23:35' : '11:05';
+                    },
+                    'Subotica': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 6 ? '00:40' : '12:00';
+                    },
+                    'Horgoš': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 6 ? '00:50' : '12:20';
+                    },
+                    'Wien': (date) => '12:20',
+                    'Kopašnica': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 6 ? '18:40' : '05:00';
+                    }
+                },
+                locations: {
+                    'Vrnjačka Banja': 'Knez Petrol pumpa', 'Trstenik': 'AS Trstenik', 'Počekovina': '',
+                    'Stopanja': '', 'Bresno Polje': '', 'Kruševac': 'pored AS Kruševac',
+                    'Stalać': 'pumpa', 'Ćićevac': 'pošta', 'Varvarin': 'AS Varvarin',
+                    'G. Katun': '', 'Obrež': '', 'Svojnovo': '', 'Potočac': '',
+                    'Raševica': '', 'Čepure': '', 'Žitorađe': '', 'Bujanovac': 'pored AS',
+                    'Vranje': 'pored AS', 'Vranjska Banja': 'A stanica', 'Surdulica': 'AS',
+                    'Vl. Han': '', 'Grdelica': '', 'Grabovnica': '',
+                    'Leskovac': '', 'Doljevac': 'Pumpa', 'Niš': 'AS peron 16', 'Aleksinac': 'AS',
+                    'Ražanj Petlja': '', 'Pojate Motel': '', 'Paraćin': 'AS peron 1',
+                    'Ćuprija': 'Pumpa m&co', 'Jagodina': 'AS peron 2', 'Velika Plana': 'AS',
+                    'Svilajnac': 'ispred AS', 'Kragujevac': 'perionica Kapital',
+                    'Badnjevac Enmon': '', 'Batočina': 'pored AS', 'Lapovo': 'spomenik',
+                    'Markovac': 'motel', 'Mihajlovac': 'Pumpa', 'Požarevačka Petlja': '',
+                    'Jerina': '', 'Kolari': '', 'M. Požarevac': '', 'Umčari': 'parking',
+                    'Vrčin': '', 'Beograd': 'Hitna pomoć', 'S. Pazova': '', 'Beška': '',
+                    'Novi Sad': 'Mol pumpa', 'B. Topola': '', 'Subotica': 'Sever petlja',
+                    'Horgoš': '', 'Wien': 'Erdberg AS', 'Kopašnica': ''
+                }
+            },
+            'wien-vrnjacka': {
+                name: 'Wien - Vrnjačka Banja',
+                stations: [
+                    'Wien', 'Horgoš', 'Subotica', 'Novi Sad', 'Beška', 'S. Pazova', 'Beograd', 'Vrčin',
+                    'Umčari', 'M. Požarevac', 'Kolari', 'Jerina', 'Pož. Petlja', 'Mihajlovac',
+                    'Velika Plana', 'Markovac', 'Lapovo', 'Batočina', 'Badnjevac Enmon', 'Kragujevac', 'Svilajnac',
+                    'Jagodina', 'Ćuprija', 'Paraćin', 'Čepure', 'Raševica', 'Potočac', 'Svojnovo',
+                    'Obrež', 'G. Katun', 'Varvarin', 'Ćićevac', 'Stalać', 'Kruševac', 'Bresno Polje', 
+                    'Stopanja', 'Počekovina', 'Trstenik', 'Vrnjačka Banja'
+                ],
+                times: {
+                    'Wien': '18:30',
+                    'Horgoš': '12:00',
+                    'Subotica': '11:00',
+                    'Novi Sad': '10:45',
+                    'Beška': '10:55',
+                    'S. Pazova': '10:20',
+                    'Beograd': '09:50',
+                    'Vrčin': '09:50',
+                    'Umčari': '09:40',
+                    'M. Požarevac': '09:30',
+                    'Kolari': '09:25',
+                    'Jerina': '09:25',
+                    'Pož. Petlja': '09:20',
+                    'Mihajlovac': '09:15',
+                    'Velika Plana': '08:30',
+                    'Markovac': '08:10',
+                    'Lapovo': '08:00',
+                    'Batočina': '07:45',
+                    'Badnjevac Enmon': '07:50',
+                    'Kragujevac': '08:35',
+                    'Svilajnac': '08:30',
+                    'Jagodina': '08:00',
+                    'Ćuprija': '07:45',
+                    'Paraćin': '07:35',
+                    'Čepure': '07:30',
+                    'Raševica': '07:25',
+                    'Potočac': '07:20',
+                    'Svojnovo': '07:20',
+                    'Obrež': '07:15',
+                    'G. Katun': '07:10',
+                    'Varvarin': '07:00',
+                    'Ćićevac': '06:55',
+                    'Stalać': '06:50',
+                    'Kruševac': '06:30',
+                    'Bresno Polje': '06:25',
+                    'Stopanja': '06:20',
+                    'Počekovina': '06:15',
+                    'Trstenik': '06:10',
+                    'Vrnjačka Banja': '06:00'
+                },
+                locations: {
+                    'Wien': 'Erdberg AS',
+                    'Horgoš': '',
+                    'Subotica': 'Sever petlja',
+                    'Novi Sad': 'Mol pumpa',
+                    'Beška': '',
+                    'S. Pazova': '',
+                    'Beograd': 'Hitna',
+                    'Vrčin': '',
+                    'Umčari': '',
+                    'M. Požarevac': 'rampa',
+                    'Kolari': 'parking',
+                    'Jerina': '',
+                    'Pož. Petlja': '',
+                    'Mihajlovac': 'pumpa',
+                    'Velika Plana': 'AS',
+                    'Markovac': 'motel',
+                    'Lapovo': 'spomenik',
+                    'Batočina': 'pored AS',
+                    'Badnjevac Enmon': '',
+                    'Kragujevac': 'perionica Kapital',
+                    'Svilajnac': 'ispred AS',
+                    'Jagodina': 'AS peron 2',
+                    'Ćuprija': 'MI CO pumpa',
+                    'Paraćin': 'AS peron 1',
+                    'Čepure': '',
+                    'Raševica': '',
+                    'Potočac': '',
+                    'Svojnovo': '',
+                    'Obrež': '',
+                    'G. Katun': '',
+                    'Varvarin': 'AS Varvarin',
+                    'Ćićevac': 'pošta',
+                    'Stalać': 'pumpa',
+                    'Kruševac': 'pored AS Kruševac',
+                    'Bresno Polje': '',
+                    'Stopanja': '',
+                    'Počekovina': '',
+                    'Trstenik': 'AS Trstenik',
+                    'Vrnjačka Banja': 'Knez Petrol pumpa'
+                }
+            },
+            'wien-surdulica': {
+                name: 'Wien - Surdulica',
+                stations: [
+                    'Wien', 'Horgoš', 'Subotica', 'B. Topola', 'Novi Sad', 'Beška', 'S. Pazova',
+                    'Beograd', 'Vrčin', 'Umčari', 'M. Požarevac', 'Kolari', 'Jerina',
+                    'Požarevačka Petlja', 'Mihajlovac', 'Kragujevac', 'Svilajnac', 'Velika Plana',
+                    'Jagodina', 'Ćuprija', 'Paraćin', 'Aleksinac', 'Niš', 'Doljevac', 'Leskovac',
+                    'Žitorađe', 'Vranjska Banja', 'Vranje', 'Bujanovac', 'Surdulica', 'Čepure', 'Raševica',
+                    'Potočac', 'Svojnovo', 'Obrež', 'G. Katun', 'Varvarin', 'Ćićevac', 'Stalać',
+                    'Kruševac', 'Bresno Polje', 'Stopanja', 'Počekovina', 'Trstenik', 'Vrnjačka Banja', 'Grabovnica', 'Kopašnica'
+                ],
+                times: {
+                    'Wien': '18:30',
+                    'Horgoš': '12:00',
+                    'Subotica': '11:00',
+                    'B. Topola': '11:05',
+                    'Novi Sad': '10:45',
+                    'Beška': '10:55',
+                    'S. Pazova': '10:20',
+                    'Beograd': '09:50',
+                    'Vrčin': '09:50',
+                    'Umčari': '09:45',
+                    'M. Požarevac': '09:40',
+                    'Kolari': '09:30',
+                    'Jerina': '09:25',
+                    'Požarevačka Petlja': '09:25',
+                    'Mihajlovac': '09:20',
+                    'Kragujevac': '08:45',
+                    'Svilajnac': '08:35',
+                    'Velika Plana': '09:15',
+                    'Jagodina': '08:30',
+                    'Ćuprija': '08:00',
+                    'Paraćin': '07:45',
+                    'Aleksinac': '07:05',
+                    'Niš': '06:45',
+                    'Doljevac': '06:20',
+                    'Leskovac': '06:00',
+                    'Žitorađe': (date) => {
+                        const day = new Date(date).getDay();
+                        return day === 0 ? '02:40' : day === 6 ? '16:45' : '04:50';
+                    },
+                    'Vranjska Banja': '03:30',
+                    'Vranje': '04:00',
+                    'Bujanovac': '03:30',
+                    'Surdulica': '04:45',
+                    'Čepure': '07:35',
+                    'Raševica': '07:30',
+                    'Potočac': '07:25',
+                    'Svojnovo': '07:20',
+                    'Obrež': '07:20',
+                    'G. Katun': '07:15',
+                    'Varvarin': '07:10',
+                    'Ćićevac': '07:00',
+                    'Stalać': '06:55',
+                    'Kruševac': '06:50',
+                    'Bresno Polje': '06:35',
+                    'Stopanja': '06:30',
+                    'Počekovina': '06:15',
+                    'Trstenik': '06:10',
+                    'Vrnjačka Banja': '06:00',
+                    'Grabovnica': '05:30',
+                    'Kopašnica': '05:00'
+                },
+                locations: {
+                    'Wien': 'Erdberg AS',
+                    'Horgoš': '',
+                    'Subotica': 'Sever petlja',
+                    'B. Topola': '',
+                    'Novi Sad': 'Mol pumpa',
+                    'Beška': '',
+                    'S. Pazova': '',
+                    'Beograd': 'Hitna pomoć',
+                    'Vrčin': '',
+                    'Umčari': 'parking',
+                    'M. Požarevac': '',
+                    'Kolari': '',
+                    'Jerina': '',
+                    'Požarevačka Petlja': '',
+                    'Mihajlovac': 'Pumpa',
+                    'Kragujevac': 'perionica Kapital',
+                    'Svilajnac': 'ispred AS',
+                    'Velika Plana': 'AS',
+                    'Jagodina': 'AS peron 2',
+                    'Ćuprija': 'Pumpa m&co',
+                    'Paraćin': 'AS peron 1',
+                    'Aleksinac': 'AS',
+                    'Niš': 'AS peron 16',
+                    'Doljevac': 'Pumpa',
+                    'Leskovac': '',
+                    'Žitorađe': '',
+                    'Vranjska Banja': 'A stanica',
+                    'Vranje': 'pored AS',
+                    'Bujanovac': 'pored AS',
+                    'Surdulica': 'AS',
+                    'Čepure': '',
+                    'Raševica': '',
+                    'Potočac': '',
+                    'Svojnovo': '',
+                    'Obrež': '',
+                    'G. Katun': '',
+                    'Varvarin': 'AS Varvarin',
+                    'Ćićevac': 'pošta',
+                    'Stalać': 'pumpa',
+                    'Kruševac': 'pored AS Kruševac',
+                    'Bresno Polje': '',
+                    'Stopanja': '',
+                    'Počekovina': '',
+                    'Trstenik': 'AS Trstenik',
+                    'Vrnjačka Banja': 'Knez Petrol pumpa',
+                    'Grabovnica': '',
+                    'Kopašnica': ''
+                }
+            }
+        };
+
+        let currentLine = 'vrnjacka';
+        let currentDate = new Date().toISOString().split('T')[0];
+        let currentBus = 1;
+        let bookings = {};
+        let buses = [1];
+
+        const upperSeats = document.getElementById('upper-seats');
+        const lowerSeats = document.getElementById('lower-seats');
+        const lineSelect = document.getElementById('line-select');
+        const dateSelect = document.getElementById('date-select');
+        const loadBus = document.getElementById('load-bus');
+        const addBis = document.getElementById('add-bis');
+        const viewPassengers = document.getElementById('view-passengers');
+        const exportCsv = document.getElementById('export-csv');
+        const exportPdf = document.getElementById('export-pdf');
+        const clearAll = document.getElementById('clear-all');
+        const stats = document.getElementById('stats');
+        const busSelector = document.getElementById('bus-selector');
+        const passengerForm = document.getElementById('passenger-form');
+        const nameInput = document.getElementById('name');
+        const phoneInput = document.getElementById('phone');
+        const nameSuggestions = document.getElementById('name-suggestions');
+        const boardingPlace = document.getElementById('boarding-place');
+        const stationInfo = document.getElementById('station-info');
+        const savePassenger = document.getElementById('save-passenger');
+        const cancelPassenger = document.getElementById('cancel-passenger');
+        const deletePassenger = document.getElementById('delete-passenger');
+        const overlay = document.getElementById('overlay');
+        const passengerList = document.getElementById('passenger-list');
+
+        const specialSeats = [9, 10, 43, 44, 63, 64, 65, 66, 67, 68, 69, 70];
+
+        function getStationTime(station, date) {
+            const time = lines[currentLine].times[station];
+            return typeof time === 'function' ? time(date) : time || 'N/A';
+        }
+
+        function getKey(line = currentLine, date = currentDate, bus = currentBus) {
+            return `booking_${line}_${date}_bus${bus}`;
+        }
+
+        function loadBookings() {
+            console.log(`Učitavanje rezervacija za ključ: ${getKey()}`);
+            bookings = JSON.parse(localStorage.getItem(getKey())) || {};
+            console.log('Učitane rezervacije:', bookings);
+            renderSeats();
+            updateStats();
+        }
+
+        function saveBookings(line = currentLine, date = currentDate, bus = currentBus) {
+            console.log(`Čuvanje rezervacija za ključ: ${getKey(line, date, bus)}`);
+            localStorage.setItem(getKey(line, date, bus), JSON.stringify(bookings));
+            updateStats();
+        }
+
+        function getBusesKey(line = currentLine, date = currentDate) {
+            return `buses_${line}_${date}`;
+        }
+
+        function loadBuses(line = currentLine, date = currentDate) {
+            buses = JSON.parse(localStorage.getItem(getBusesKey(line, date))) || [1];
+            console.log(`Učitani autobusi za ${line} na ${date}:`, buses);
+            currentBus = buses[0];
+            renderBusSelector();
+            return buses;
+        }
+
+        function saveBuses(line = currentLine, date = currentDate) {
+            console.log(`Čuvanje autobusa za ${line} na ${date}:`, buses);
+            localStorage.setItem(getBusesKey(line, date), JSON.stringify(buses));
+        }
+
+        function renderBusSelector() {
+            console.log('Renderovanje selektora autobusa');
+            busSelector.innerHTML = '';
+            if (buses.length > 1) {
+                buses.forEach(bus => {
+                    const tab = document.createElement('div');
+                    tab.classList.add('bus-tab');
+                    tab.textContent = `Autobus ${bus}`;
+                    tab.onclick = () => {
+                        currentBus = bus;
+                        loadBookings();
+                        document.querySelectorAll('.bus-tab').forEach(t => t.classList.remove('active'));
+                        tab.classList.add('active');
+                    };
+                    if (bus === currentBus) tab.classList.add('active');
+                    busSelector.appendChild(tab);
+                });
+            } else {
+                busSelector.innerHTML = '';
+            }
+        }
+
+        function addBisPolazak() {
+            console.log('Dodavanje bis polaska');
+            const newBus = Math.max(...buses) + 1;
+            buses.push(newBus);
+            saveBuses();
+            renderBusSelector();
+            currentBus = newBus;
+            bookings = {};
+            saveBookings();
+            renderSeats();
+        }
+
+        function populateStations() {
+            console.log(`Popunjavanje stanica za liniju: ${currentLine}`);
+            boardingPlace.innerHTML = '';
+            lines[currentLine].stations.forEach(station => {
+                const option = document.createElement('option');
+                let label = station;
+                const time = getStationTime(station, currentDate);
+                const loc = lines[currentLine].locations[station];
+                if (time !== 'N/A' || loc) {
+                    label += ' (';
+                    if (time !== 'N/A') label += time;
+                    if (time !== 'N/A' && loc) label += ', ';
+                    if (loc) label += loc;
+                    label += ')';
+                }
+                option.value = station;
+                option.textContent = label;
+                boardingPlace.appendChild(option);
+            });
+            console.log('Stanice popunjene:', lines[currentLine].stations);
+        }
+
+        function updateStationInfo() {
+            const station = boardingPlace.value;
+            const time = getStationTime(station, currentDate);
+            const loc = lines[currentLine].locations[station] || 'N/A';
+            stationInfo.innerHTML = `
+                <div class="station-detail">Stanica: ${station}</div>
+                <div class="station-detail">Vreme polaska: ${time}</div>
+                <div class="station-detail">Lokacija: ${loc}</div>
+            `;
+            console.log(`Ažurirane informacije o stanici: ${station}, vreme: ${time}, lokacija: ${loc}`);
+        }
+
+        function updateNameSuggestions() {
+            const input = nameInput.value.toLowerCase();
+            nameSuggestions.innerHTML = '';
+            const passengers = new Map();
+            
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                if (key.startsWith('booking_')) {
+                    const bookings = JSON.parse(localStorage.getItem(key)) || {};
+                    Object.values(bookings).forEach(p => {
+                        if (p.name && p.phone && p.name.toLowerCase().startsWith(input)) {
+                            passengers.set(p.name, p.phone);
+                        }
+                    });
+                }
+            }
+
+            passengers.forEach((phone, name) => {
+                const option = document.createElement('option');
+                option.value = name;
+                nameSuggestions.appendChild(option);
+            });
+            console.log('Ažurirane sugestije imena:', Array.from(passengers.keys()));
+        }
+
+        function autoFillPhone() {
+            const selectedName = nameInput.value;
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                if (key.startsWith('booking_')) {
+                    const bookings = JSON.parse(localStorage.getItem(key)) || {};
+                    for (let p of Object.values(bookings)) {
+                        if (p.name === selectedName) {
+                            phoneInput.value = p.phone;
+                            console.log(`Automatski popunjen telefon za ${selectedName}: ${p.phone}`);
+                            return;
+                        }
+                    }
+                }
+            }
+            phoneInput.value = '';
+            console.log(`Nema telefona za ${selectedName}`);
+        }
+
+        function checkDuplicatePassenger(name, currentSeat) {
+            const nameLower = name.toLowerCase().trim();
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                if (key.startsWith(`booking_${currentLine}_${currentDate}_bus`)) {
+                    const bookings = JSON.parse(localStorage.getItem(key)) || {};
+                    for (let [seat, p] of Object.entries(bookings)) {
+                        if (p.name.toLowerCase().trim() === nameLower && seat !== currentSeat) {
+                            console.log(`Pronađen duplikat: ${name} na sedištu ${seat}`);
+                            return true;
+                        }
+                    }
+                }
+            }
+            return false;
+        }
+
+        function renderSeats() {
+            console.log('Renderovanje sedišta');
+            upperSeats.innerHTML = '';
+            lowerSeats.innerHTML = '';
+
+            const upperRows = [
+                [1, 2, 3, 4], ['', '', 5, 6], ['', '', 7, 8], [9, 10, 11, 12],
+                [13, 14, 15, 16], [17, 18, 19, 20], [21, 22, 23, 24], [25, 26, 27, 28],
+                [29, 30, 31, 32], [33, 34, 35, 36], [37, 38, '', ''], [39, 40, '', ''],
+                [41, 42, 43, 44], [45, 46, 47, 48], [49, 50, 51, 52], [53, 54, 55, 56],
+                [57, 58, 59, 60], ['', 83, '', '']
+            ];
+
+            upperSeats.style.gridTemplateColumns = 'repeat(4, 1fr)';
+            upperRows.forEach(row => {
+                row.forEach(num => {
+                    upperSeats.appendChild(createSeat(num === '' ? 'empty' : 'seat', num));
+                });
+            });
+
+            const lowerRows = [
+                ['', '', 61, 62], [63, 64, 65, 66], [67, 68, 69, 70],
+                [71, 72, 73, 74], [75, 76, 77, 78], [79, 80, 81, 82]
+            ];
+
+            lowerSeats.style.gridTemplateColumns = 'repeat(4, 1fr)';
+            lowerRows.forEach(row => {
+                row.forEach(num => {
+                    lowerSeats.appendChild(createSeat(num === '' ? 'empty' : 'seat', num));
+                });
+            });
+            console.log('Sedišta renderovana');
+        }
+
+        function createSeat(className, num) {
+            const seat = document.createElement('div');
+            seat.classList.add(className);
+            if (num > 0) {
+                const seatNumber = document.createElement('span');
+                const station = document.createElement('span');
+                station.classList.add('station');
+                seatNumber.textContent = specialSeats.includes(num) ? `${num} Stočić` : num;
+                if (bookings[num]) {
+                    seat.classList.add('occupied');
+                    station.textContent = bookings[num].boarding || '';
+                }
+                seat.appendChild(seatNumber);
+                seat.appendChild(station);
+                seat.dataset.seat = num;
+                if (specialSeats.includes(num)) seat.classList.add('special');
+                seat.onclick = () => showForm(num);
+            }
+            return seat;
+        }
+
+        function showForm(seatNum) {
+            console.log(`Prikaz forme za sedište: ${seatNum}`);
+            const passenger = bookings[seatNum] || {};
+            nameInput.value = passenger.name || '';
+            phoneInput.value = passenger.phone || '';
+            boardingPlace.value = passenger.boarding || lines[currentLine].stations[0];
+            updateStationInfo();
+            deletePassenger.style.display = passenger.name ? 'block' : 'none';
+            passengerForm.dataset.seat = seatNum;
+            passengerForm.style.display = 'block';
+            overlay.style.display = 'block';
+            updateNameSuggestions();
+        }
+
+        function hideForm() {
+            console.log('Skrivanje forme');
+            passengerForm.style.display = 'none';
+            overlay.style.display = 'none';
+        }
+
+        function savePassengerData() {
+            console.log('Čuvanje podataka o putniku');
+            const seatNum = passengerForm.dataset.seat;
+            const name = nameInput.value.trim();
+            const phone = phoneInput.value.trim();
+            const boarding = boardingPlace.value;
+            const time = getStationTime(boarding, currentDate);
+            const loc = lines[currentLine].locations[boarding] || '';
+
+            if (name && phone) {
+                if (checkDuplicatePassenger(name, seatNum)) {
+                    const confirmSave = confirm(`Putnik ${name} već postoji u rezervacijama za ovaj datum. Da li želite da nastavite sa rezervacijom?`);
+                    if (!confirmSave) return;
+                }
+                bookings[seatNum] = { name, phone, boarding, time: time, loc };
+                saveBookings();
+                renderSeats();
+                hideForm();
+            } else {
+                alert('Molimo unesite ime i telefon.');
+            }
+        }
+
+        function deletePassengerData() {
+            console.log('Brisanje putnika');
+            const seatNum = passengerForm.dataset.seat;
+            delete bookings[seatNum];
+            saveBookings();
+            renderSeats();
+            hideForm();
+        }
+
+        function updateStats() {
+            const total = Object.keys(bookings).length;
+            const free = 83 - total;
+            stats.textContent = `Zauzeto: ${total} | Slobodno: ${free}`;
+            console.log(`Statistika: Zauzeto=${total}, Slobodno=${free}`);
+        }
+
+        function showPassengerList() {
+            console.log('Prikaz liste putnika sa stanicama sortiranim po abecedi');
+            passengerList.innerHTML = '';
+            passengerList.style.display = 'block';
+            const groups = {};
+            Object.entries(bookings).forEach(([seat, p]) => {
+                if (!groups[p.boarding]) groups[p.boarding] = [];
+                groups[p.boarding].push({ seat, ...p });
+            });
+
+            const sortedStations = Object.keys(groups).sort((a, b) => a.localeCompare(b, 'sr'));
+
+            sortedStations.forEach(station => {
+                const passengers = groups[station];
+                const group = document.createElement('div');
+                group.classList.add('station-group');
+                const time = getStationTime(station, currentDate);
+                group.innerHTML = `<h3>📍 ${station} ${time !== 'N/A' ? `(vreme: ${time})` : ''} - ${passengers.length} putnika</h3>`;
+                passengers.forEach(p => {
+                    const card = document.createElement('div');
+                    card.classList.add('passenger-card');
+                    card.innerHTML = `Sedište ${p.seat}: ${p.name} | 📞 ${p.phone} | 🚌 Autobus ${currentBus}`;
+                    group.appendChild(card);
+                });
+                passengerList.appendChild(group);
+            });
+
+            console.log('Stanice sortirane i renderovane:', sortedStations);
+        }
+
+        function exportToCsv() {
+            console.log('Izvoz u CSV');
+            let csv = 'Sedište,Ime,Prezime,Telefon,Mesto polaska,Vreme polaska,Lokacija,Autobus\n';
+            Object.entries(bookings).forEach(([seat, p]) => {
+                const [firstName, ...lastName] = p.name.split(' ');
+                const time = getStationTime(p.boarding, currentDate);
+                csv += `${seat},${firstName},${lastName.join(' ')},${p.phone},${p.boarding},${time},${p.loc},${currentBus}\n`;
+            });
+            const blob = new Blob([csv], { type: 'text/csv' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `rezervacije_${currentLine}_${currentDate}.csv`;
+            a.click();
+        }
+
+        function exportToPdf() {
+            console.log('Izvoz u PDF');
+            if (!jsPDF) {
+                alert('Greška: jsPDF biblioteka nije dostupna. Proverite internet konekciju.');
+                return;
+            }
+            const doc = new jsPDF();
+            doc.setFontSize(16);
+            doc.text('ZORAN REISEN - Pregled putnika', 20, 20);
+            doc.setFontSize(12);
+            doc.text(`Linija: ${lines[currentLine].name}`, 20, 30);
+            doc.text(`Datum: ${currentDate}`, 20, 40);
+            doc.text(`Autobus: ${currentBus}`, 20, 50);
+            let y = 60;
+
+            const groups = {};
+            Object.entries(bookings).forEach(([seat, p]) => {
+                if (!groups[p.boarding]) groups[p.boarding] = [];
+                groups[p.boarding].push({ seat, ...p });
+            });
+
+            const sortedStations = Object.keys(groups).sort((a, b) => a.localeCompare(b, 'sr'));
+
+            sortedStations.forEach(station => {
+                const passengers = groups[station];
+                const time = getStationTime(station, currentDate);
+                const loc = lines[currentLine].locations[station] || 'N/A';
+                doc.setFontSize(12);
+                doc.text(`📍 ${station} ${time !== 'N/A' ? `(Vreme: ${time})` : ''}, Lokacija: ${loc} - ${passengers.length} putnika`, 20, y);
+                y += 10;
+                passengers.forEach(p => {
+                    const [firstName, ...lastName] = p.name.split(' ');
+                    doc.text(`Sedište ${p.seat}: ${p.name} | Telefon: ${p.phone} | Autobus: ${currentBus}`, 30, y);
+                    y += 7;
+                });
+                y += 5;
+                if (y > 270) {
+                    doc.addPage();
+                    y = 20;
+                }
+            });
+
+            doc.save(`rezervacije_${currentLine}_${currentDate}_bus${currentBus}.pdf`);
+            console.log('PDF izvezen');
+        }
+
+        function clearAllData() {
+            console.log('Brisanje svih podataka');
+            if (confirm('Da li ste sigurni da želite da obrišete sve rezervacije za ovaj datum i liniju?')) {
+                bookings = {};
+                saveBookings();
+                renderSeats();
+                buses = [1];
+                saveBuses();
+                renderBusSelector();
+                alert('Sve rezervacije su obrisane.');
+            }
+        }
+
+        lineSelect.onchange = () => {
+            console.log(`Promena linije na: ${lineSelect.value}`);
+            currentLine = lineSelect.value;
+            populateStations();
+            loadBuses();
+            loadBookings();
+        };
+
+        dateSelect.onchange = () => {
+            console.log(`Promena datuma na: ${dateSelect.value}`);
+            currentDate = dateSelect.value;
+            populateStations();
+            loadBuses();
+            loadBookings();
+        };
+
+        loadBus.onclick = () => {
+            console.log('Učitavanje autobusa');
+            loadBuses();
+            loadBookings();
+        };
+
+        addBis.onclick = addBisPolazak;
+        viewPassengers.onclick = showPassengerList;
+        exportCsv.onclick = exportToCsv;
+        exportPdf.onclick = exportToPdf;
+        clearAll.onclick = clearAllData;
+
+        savePassenger.onclick = savePassengerData;
+        cancelPassenger.onclick = hideForm;
+        deletePassenger.onclick = deletePassengerData;
+
+        boardingPlace.onchange = updateStationInfo;
+        nameInput.oninput = updateNameSuggestions;
+        nameInput.onchange = autoFillPhone;
+
+        dateSelect.value = currentDate;
+        populateStations();
+        loadBuses();
+        loadBookings();
+
+        console.log('Aplikacija inicijalizovana');
+    </script>
+</body>
+</html>
